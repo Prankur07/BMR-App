@@ -1,71 +1,85 @@
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.units import cm, mm
+from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.colors import HexColor
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib.enums import TA_LEFT
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
-from reportlab.lib import colors
 from reportlab.pdfgen import canvas
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from app.models.schemas import MandiDocumentRequest
-from datetime import datetime
 from io import BytesIO
+
+# Register Calibri to match GurminderSingh.pdf exactly (Calibri 9pt)
+pdfmetrics.registerFont(TTFont('Calibri', 'C:/Windows/Fonts/calibri.ttf'))
+
+# Page dimensions (Letter = 612 x 792 points, matches GurminderSingh.pdf)
+PAGE_WIDTH, PAGE_HEIGHT = LETTER
+
+# Specs extracted from GurminderSingh.pdf via PyMuPDF (span-level)
+LEFT_MARGIN = 34      # points (measured 34.08)
+TOP_MARGIN = 43       # points (measured 42.81, top-origin y of first text line)
+CELL_WIDTH = 195      # points (measured column pitch 194.90-195.05)
+CELL_HEIGHT = 108.8   # points (measured row pitch ~108.8)
+LINE_HEIGHT = 11      # points (measured line spacing)
+COLUMNS = 3
+ROWS = 7
+FONT_NAME = 'Calibri'
+FONT_SIZE = 9
+
+# Coordinate calibration:
+# reportlab drawString(y) uses the baseline (bottom-origin). PyMuPDF reports the
+# text top in top-origin. The mapping follows the normal baseline model:
+#   text_top_top_origin = PAGE_HEIGHT - ASCENDER - drawString_y
+# so to place the text top at top-origin T, use drawString_y = PAGE_HEIGHT - ASCENDER - T.
+# ASCENDER for Calibri 9pt ~ 6.75pt (calibrated against GurminderSingh.pdf).
+ASCENDER = 6.75
+
+COL_X = [LEFT_MARGIN + i * CELL_WIDTH for i in range(COLUMNS)]
+ROW_Y = [TOP_MARGIN + i * CELL_HEIGHT for i in range(ROWS)]  # top-origin y of first line per row
+
+# Text content for each cell (7 lines)
+CELL_LINES_TEMPLATE = [
+    'MANDI NAME - {mandi_name}',
+    'VARIETY - {variety}',
+    'FRTC-{frtc_number}',
+    'VILLAGE - {village}',
+    'NO. of BAGES - {no_of_bages}bag',
+    '{firm_name}',
+    '{tag_color} tag',
+]
 
 
 def generate_pdf(data: MandiDocumentRequest) -> bytes:
     buffer = BytesIO()
-    
-    # Page dimensions
-    page_width, page_height = A4
-    
+
     # Create canvas directly for precise control
-    c = canvas.Canvas(buffer, pagesize=A4)
-    
-    # Margins from sample PDF
-    left_margin = 34  # points (~12mm)
-    top_margin = 43   # points (~15mm)
-    
-    # Grid dimensions from sample
-    cell_width = 195  # points (~69mm) - distance between columns
-    cell_height = 107 # points (~38mm) - distance between rows
-    
-    # Column X positions (3 columns)
-    col_x = [left_margin, left_margin + cell_width, left_margin + 2 * cell_width]
-    
-    # Row Y positions (7 rows) - from top
-    row_y = [top_margin + i * cell_height for i in range(7)]
-    
-    # Font settings
-    font_name = 'Helvetica'  # Calibri not available, use Helvetica
-    font_size = 9
-    line_height = 11
-    
-    # Text content for each cell (7 lines) - use firm_name instead of fixed_line
+    c = canvas.Canvas(buffer, pagesize=LETTER)
+    c.setFont(FONT_NAME, FONT_SIZE)
+    c.setFillColor(HexColor('#000000'))
+
     cell_lines = [
-        f'MANDI NAME - {data.mandi_name}',
-        f'VARIETY - {data.variety}',
-        f'FRTC-{data.frtc_number}',
-        f'VILLAGE - {data.village}',
-        f'NO. of BAGES - {data.no_of_bages}bag',
-        data.firm_name,
-        f'{data.tag_color.value} tag'
+        line.format(
+            mandi_name=data.mandi_name,
+            variety=data.variety,
+            frtc_number=data.frtc_number,
+            village=data.village,
+            no_of_bages=data.no_of_bages,
+            firm_name=data.firm_name,
+            tag_color=data.tag_color.value,
+        )
+        for line in CELL_LINES_TEMPLATE
     ]
-    
+
     # Draw grid of 21 cells (7 rows x 3 columns)
-    for row_idx in range(7):
-        for col_idx in range(3):
-            x = col_x[col_idx]
-            y_start = page_height - row_y[row_idx]  # Convert from top to bottom coordinate
-            
-            # Draw cell border (optional - sample seems to have no borders)
-            # c.rect(x, y_start - cell_height, cell_width, cell_height)
-            
-            # Draw 7 lines of text in this cell
+    for row_idx in range(ROWS):
+        for col_idx in range(COLUMNS):
+            x = COL_X[col_idx]
+            # top-origin y of the first text line in this cell
+            target_top = ROW_Y[row_idx]
+            # Convert target top-origin y to reportlab bottom-origin baseline y
+            y_base = PAGE_HEIGHT - ASCENDER - target_top
+
             for line_idx, line_text in enumerate(cell_lines):
-                y = y_start - (line_idx + 1) * line_height
-                c.setFont(font_name, font_size)
-                c.setFillColor(HexColor('#000000'))
+                y = y_base - line_idx * LINE_HEIGHT
                 c.drawString(x, y, line_text)
-    
+
     c.save()
     buffer.seek(0)
     return buffer.read()

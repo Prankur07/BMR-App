@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 from app.models.schemas import MandiDocumentRequest
 from app.services.pdf_generator import generate_pdf
+from app.services.direct_print import print_pdf_to_printer
 from pydantic import BaseModel, Field
 from typing import Optional
 import base64
@@ -15,6 +16,12 @@ class PrintRequest(BaseModel):
     data: MandiDocumentRequest
     copies: int = Field(default=1, ge=1, le=100)
     printer_name: Optional[str] = None
+
+
+class AlignBlock(BaseModel):
+    number: int
+    x: float
+    y: float
 
 
 @router.post("/pdf")
@@ -52,7 +59,7 @@ async def get_printers():
         {"name": "Default Printer", "is_default": True},
         {"name": "PDF Printer", "is_default": False},
     ]
-    
+
     # Try to get actual printers on Windows
     try:
         import win32print
@@ -69,107 +76,126 @@ async def get_printers():
         pass
     except Exception:
         pass
-    
+
     return {
         "printers": printers,
         "note": "Printer detection requires backend running on the same machine as the printer. For web deployment, use browser print dialog."
     }
 
 
+def _silent_print_pdf(pdf_bytes, request):
+    """Render the PDF to a bitmap and send it to a physical printer via GDI."""
+    import win32print
+
+    printer_name = request.printer_name
+    if not printer_name:
+        printer_name = win32print.GetDefaultPrinter()
+
+    print_pdf_to_printer(pdf_bytes, printer_name, request.copies)
+
+    return {
+        "success": True,
+        "message": f"Sent {request.copies} copy(ies) to printer '{printer_name}'",
+        "printer": printer_name,
+        "copies": request.copies,
+    }
+
+
 @router.post("/silent-print")
 async def silent_print(request: PrintRequest):
     """
-    Silent print directly to local printer (Windows only).
-    Uses raw printing for reliability. Requires backend running on the same machine as the printer.
+    Silent print directly to a local physical printer (Windows only).
+    Renders the PDF to a bitmap at printer resolution and draws it through
+    the printer GDI device context, which works on host-based printers
+    (e.g. HP LaserJet M1005) where raw PDF bytes fail.
     """
     try:
-        import win32print
-        
         pdf_bytes = generate_pdf(request.data)
-        
-        # Determine printer to use
-        printer_name = request.printer_name
-        if not printer_name:
-            printer_name = win32print.GetDefaultPrinter()
-        
-        # Open printer
-        hprinter = win32print.OpenPrinter(printer_name)
-        try:
-            # Start document
-            job_info = ("Mandi Gate Pass", None, "RAW")
-            job_id = win32print.StartDocPrinter(hprinter, 1, job_info)
-            
-            for _ in range(request.copies):
-                win32print.StartPagePrinter(hprinter)
-                # Write PDF bytes as raw data
-                win32print.WritePrinter(hprinter, pdf_bytes)
-                win32print.EndPagePrinter(hprinter)
-            
-            win32print.EndDocPrinter(hprinter)
-            
-            return {
-                "success": True,
-                "message": f"Sent {request.copies} copy(ies) to printer '{printer_name}'",
-                "printer": printer_name,
-                "copies": request.copies
-            }
-        finally:
-            win32print.ClosePrinter(hprinter)
-            
+        return _silent_print_pdf(pdf_bytes, request)
     except ImportError:
-        raise HTTPException(status_code=500, detail="win32print not available. Install pywin32.")
+        raise HTTPException(status_code=500, detail="pywin32/PyMuPDF not available. Install pywin32 and pymupdf.")
     except Exception as e:
-        # Fallback to ShellExecute for printers that need it
-        try:
-            import win32api
-            
-            # Save PDF to temporary file
-            with tempfile.NamedTemporaryFile(delete=False, suffix='.pdf') as tmp:
-                tmp.write(pdf_bytes)
-                tmp_path = tmp.name
-            
-            try:
-                printer_name = request.printer_name or win32print.GetDefaultPrinter()
-                
-                for _ in range(request.copies):
-                    win32api.ShellExecute(
-                        0,
-                        "print",
-                        tmp_path,
-                        f'/d:"{printer_name}"',
-                        ".",
-                        0
-                    )
-                
-                return {
-                    "success": True,
-                    "message": f"Sent {request.copies} copy(ies) to printer '{printer_name}' (via ShellExecute)",
-                    "printer": printer_name,
-                    "copies": request.copies
-                }
-            except Exception as e2:
-                raise HTTPException(status_code=500, detail=f"Both raw and ShellExecute failed: {str(e2)}")
-            finally:
-                # Cleanup temp file
-                import threading
-                def cleanup():
-                    import time
-                    time.sleep(5)
-                    try:
-                        os.unlink(tmp_path)
-                    except:
-                        pass
-                threading.Thread(target=cleanup, daemon=True).start()
-                
-        except ImportError:
-            raise HTTPException(status_code=500, detail="win32print/win32api not available. Install pywin32.")
-        except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Silent print failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Silent print failed: {str(e)}")
+
+
+@router.post("/silent-print-pdf")
+async def silent_print_pdf(request: PrintRequest):
+    """
+    Silent print that renders the PDF to an image before sending it to the
+    physical printer via GDI. Guarantees the printed output matches the PDF
+    layout exactly on non-PostScript (host-based) printers.
+    """
+    try:
+        pdf_bytes = generate_pdf(request.data)
+        return _silent_print_pdf(pdf_bytes, request)
+    except ImportError:
+        raise HTTPException(status_code=500, detail="pywin32/PyMuPDF not available. Install pywin32 and pymupdf.")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Silent print failed: {str(e)}")
 
 
 @router.post("/silent-print-raw")
 async def silent_print_raw(request: PrintRequest):
     """
-    Raw printing using win32print directly (alias for silent-print).
+    Alias for silent-print (kept for backwards compatibility).
     """
     return await silent_print(request)
+
+
+@router.post("/test-align")
+async def test_align(request: PrintRequest):
+    """
+    Generate a test PDF with numbered blocks (1-21) at the exact GurminderSingh
+    cell positions, for verifying alignment against pre-printed sheets.
+    Returns the PDF as a downloadable file.
+    """
+    try:
+        from reportlab.lib.pagesizes import LETTER
+        from reportlab.lib.colors import HexColor
+        from reportlab.pdfgen import canvas
+        from io import BytesIO
+
+        PAGE_WIDTH, PAGE_HEIGHT = LETTER
+        LEFT_MARGIN = 34
+        TOP_MARGIN = 43
+        CELL_WIDTH = 195
+        CELL_HEIGHT = 108.8
+        LINE_HEIGHT = 11
+        ASCENDER = 6.75
+        COLUMNS = 3
+        ROWS = 7
+
+        COL_X = [LEFT_MARGIN + i * CELL_WIDTH for i in range(COLUMNS)]
+        ROW_Y = [TOP_MARGIN + i * CELL_HEIGHT for i in range(ROWS)]
+
+        buffer = BytesIO()
+        c = canvas.Canvas(buffer, pagesize=LETTER)
+        c.setFont("Helvetica-Bold", 10)
+        c.setFillColor(HexColor('#000000'))
+
+        block_no = 1
+        for row_idx in range(ROWS):
+            for col_idx in range(COLUMNS):
+                x = COL_X[col_idx]
+                target_top = ROW_Y[row_idx]
+                y_base = PAGE_HEIGHT - ASCENDER - target_top
+                # Center the block number in the cell
+                cx = x + CELL_WIDTH / 2
+                cy_top = target_top + CELL_HEIGHT / 2
+                cy = PAGE_HEIGHT - ASCENDER - cy_top
+                c.drawCentredString(cx, cy, str(block_no))
+                block_no += 1
+
+        c.save()
+        buffer.seek(0)
+        pdf_bytes = buffer.read()
+
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": "inline; filename=Test_Align_Blocks_1_21.pdf"
+            }
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
