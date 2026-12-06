@@ -1,0 +1,32 @@
+{
+  "source": "GurminderSingh.pdf",
+  "page": {
+    "width": 612,
+    "height": 792,
+    "size": "A4"
+  },
+  "font": {
+    "name": "Calibri",
+    "size": 9
+  },
+  "line_height": 11,
+  "left_margin": 34,
+  "top_margin": 43,
+  "cell_width": 195,
+  "cell_height": 108.8,
+  "columns": 3,
+  "rows": 7,
+  "col_x": [34.08, 229.13, 424.03],
+  "row_y_top_origin": [42.81, 151.67, 260.54, 369.26, 478.12, 586.99, 695.71],
+  "line_positions_row1_top_origin": [42.81, 53.85, 64.77, 75.83, 86.75, 97.79, 108.83],
+  "cell_text_lines": [
+    "MANDI NAME - {mandi_name}",
+    "VARIETY - {variety}",
+    "FRTC-{frtc_number}",
+    "VILLAGE - {village}",
+    "NO. of BAGES - {no_of_bages}bag",
+    "{firm_name}",
+    "{tag_color} tag"
+  ],
+  "note": "reportlab drawString uses baseline; y = page_height - top_margin - row_idx*cell_height - line_idx*line_height matches PyMuPDF top-origin within ~0.3pt"
+}
