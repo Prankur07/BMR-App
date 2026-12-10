@@ -25,7 +25,8 @@ function App() {
     mandi_name: 'Raisen Mandi',
     variety: 'PUSA',
     firm_name: 'Babu Lal Manoj Kumar',
-    frtc_number: '',
+    field_type: 'FRTC',
+    field_number: '',
     full_name: '',
     village: '',
     no_of_bages: '',
@@ -57,6 +58,7 @@ function App() {
           mandi_name: data.default_mandi,
           variety: data.default_variety,
           firm_name: data.default_firm,
+          field_type: data.default_field_type,
           tag_color: data.default_tag_color
         }))
       })
@@ -85,16 +87,16 @@ function App() {
     setFormData(prev => ({ ...prev, [name]: value }))
   }
 
-  // Combine FRTC number with full name
-  const combinedFrtc = formData.full_name.trim() 
-    ? `${formData.frtc_number.trim()}(${formData.full_name.trim()})`
-    : formData.frtc_number.trim()
+  // Combine field number with full name
+  const combinedFieldNumber = formData.full_name.trim() 
+    ? `${formData.field_number.trim()}(${formData.full_name.trim()})`
+    : formData.field_number.trim()
 
   const validateForm = () => {
     if (!formData.mandi_name.trim()) return 'Please select Mandi Name'
     if (!formData.variety.trim()) return 'Please select Variety'
     if (!formData.firm_name.trim()) return 'Please select Firm Name'
-    if (!formData.frtc_number.trim()) return 'Please enter FRTC Number'
+    if (!formData.field_number.trim()) return `Please enter ${formData.field_type} Number`
     if (!formData.village.trim()) return 'Please enter Village'
     if (!formData.no_of_bages || parseInt(formData.no_of_bages) < 0) return 'Please enter valid number of bages'
     return null
@@ -108,7 +110,7 @@ function App() {
 
   const getSubmitData = () => ({
     ...formData,
-    frtc_number: combinedFrtc
+    field_number: combinedFieldNumber
   })
 
   const generateDocument = async (format) => {
@@ -211,7 +213,8 @@ function App() {
         mandi_name: config.default_mandi,
         variety: config.default_variety,
         firm_name: config.default_firm,
-        frtc_number: '',
+        field_type: config.default_field_type,
+        field_number: '',
         full_name: '',
         village: '',
         no_of_bages: '',
@@ -308,13 +311,28 @@ function App() {
             </div>
 
             <div className="form-group">
-              <label className="form-label">FRTC Number</label>
+              <label className="form-label">Field Type</label>
+              <select
+                name="field_type"
+                className="form-input"
+                value={formData.field_type}
+                onChange={handleInputChange}
+                required
+              >
+                {config.field_types.map(type => (
+                  <option key={type} value={type}>{type}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">{formData.field_type} Number</label>
               <input
                 type="text"
-                name="frtc_number"
+                name="field_number"
                 className="form-input"
-                placeholder="Enter FRTC Number (e.g., 9004)"
-                value={formData.frtc_number}
+                placeholder={`Enter ${formData.field_type} Number (e.g., 9004)`}
+                value={formData.field_number}
                 onChange={handleInputChange}
                 required
                 autoComplete="off"
@@ -332,9 +350,9 @@ function App() {
                 onChange={handleInputChange}
                 autoComplete="off"
               />
-              {formData.frtc_number && formData.full_name && (
+              {formData.field_number && formData.full_name && (
                 <p className="form-hint" style={{ marginTop: '4px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                  Will appear as: FRTC-{formData.frtc_number}({formData.full_name})
+                  Will appear as: {formData.field_type}-{formData.field_number}({formData.full_name})
                 </p>
               )}
             </div>

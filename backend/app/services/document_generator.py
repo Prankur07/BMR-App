@@ -60,10 +60,10 @@ def create_mandi_document(data: MandiDocumentRequest) -> bytes:
 
     doc.add_paragraph()
 
-    # FRTC
+    # FRTC/PTP
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    run = p.add_run(f'FRTC: {data.frtc_number}')
+    run = p.add_run(f'{data.field_type.value}: {data.field_number}')
     run.font.size = Pt(14)
     run.font.bold = True
     run.font.color.rgb = RGBColor(0x2C, 0x3E, 0x50)

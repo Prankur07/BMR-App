@@ -38,7 +38,7 @@ ROW_Y = [TOP_MARGIN + i * CELL_HEIGHT for i in range(ROWS)]  # top-origin y of f
 CELL_LINES_TEMPLATE = [
     'MANDI NAME - {mandi_name}',
     'VARIETY - {variety}',
-    'FRTC-{frtc_number}',
+    '{field_type}-{field_number}',
     'VILLAGE - {village}',
     'NO. of BAGES - {no_of_bages}bag',
     '{firm_name}',
@@ -58,7 +58,8 @@ def generate_pdf(data: MandiDocumentRequest) -> bytes:
         line.format(
             mandi_name=data.mandi_name,
             variety=data.variety,
-            frtc_number=data.frtc_number,
+            field_type=data.field_type.value,
+            field_number=data.field_number,
             village=data.village,
             no_of_bages=data.no_of_bages,
             firm_name=data.firm_name,
